@@ -8,6 +8,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, uniform_filter1d
 
 W = 480          # analysis width in pixels
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MAX_FPS = 25.0   # enough to see hand shake (roughly 2-12 Hz)
 
 
@@ -15,8 +16,10 @@ def probe(path):
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
          "stream=width,height,avg_frame_rate:stream_side_data=rotation:format=duration",
-         "-of", "json", str(path)], capture_output=True, text=True, check=True).stdout
-    d = json.loads(out)
+         "-of", "json", str(path)], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+    d = json.loads(out or "{}")
+    if not d.get("streams") or "duration" not in d.get("format", {}):
+        raise ValueError("not a readable video")
     s = d["streams"][0]
     w, h = s["width"], s["height"]
     rot = next((x["rotation"] for x in s.get("side_data_list", []) if "rotation" in x), 0)
@@ -29,7 +32,7 @@ def frames(path, w, h, fps):
     """Yield small BGR frames."""
     cmd = ["ffmpeg", "-v", "error", "-threads", "2", "-skip_loop_filter", "all", "-i", str(path), "-map", "0:v:0",
            "-vf", f"fps={fps},scale={w}:{h}:flags=area,format=bgr24", "-f", "rawvideo", "-"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, creationflags=NO_WINDOW)
     done = False
     try:
         while len(b := p.stdout.read(w * h * 3)) == w * h * 3:
@@ -73,6 +76,8 @@ def analyze(path, on_thumb=None):
         moves.append(move)
         tracked.append(ok)
         prev = f
+    if not moves:
+        raise ValueError("no frames could be decoded")
     v = np.array(moves) * 100 / W                    # % of frame width per frame
     smooth = gaussian_filter1d(v, 0.4 * fps, axis=0)  # intended movement
     win = max(3, int(fps))

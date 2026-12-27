@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QGraphicsScene, QGraph
                                QListWidgetItem, QMainWindow, QPushButton, QSlider, QSplitter,
                                QVBoxLayout, QWidget)
 
-from index import CACHE, index_folder
+from index import CACHE, Stopped, index_folder
 from search import WEAK, Library
 
 SHOWN = 200
@@ -76,20 +76,31 @@ class Worker(QObject):
     def __init__(self):
         super().__init__()
         self.lib = None
+        self.note = ""
+        self.wanted = None     # set by the window; a change stops the current scan
 
     @Slot(str)
     def open(self, folder):
         try:
             self.lib = None
+            stop = lambda: self.wanted != folder
+            if stop():
+                return
             self.status.emit("Looking for clips…")
-            failed = index_folder(folder, lambda m: self.status.emit("Scanning " + m))
+            failed = index_folder(folder, lambda m: self.status.emit("Scanning " + m), stop)
             lib = Library(folder)
             self.status.emit("Preparing search…")
-            lib.embed(lambda m: self.status.emit("Preparing search " + m))
+            lib.embed(lambda m: self.status.emit("Preparing search " + m), stop)
+            if not lib.clips:
+                self.status.emit("No readable video clips in this folder")
+                return
             self.lib = lib
-            self.status.emit(f"{len(lib.clips)} clips" + (f", {len(failed)} could not be read" if failed else ""))
+            self.note = "" if not failed else ("  ·  Could not read: " + ", ".join(p.name for p, _ in failed[:3])
+                                               + (f" and {len(failed) - 3} more" if len(failed) > 3 else ""))
             self.ready.emit()
             lib.warm_up()        # so the first search is quick
+        except Stopped:
+            pass
         except Exception as e:
             traceback.print_exc()
             self.status.emit(f"Something went wrong: {e}")
@@ -189,6 +200,7 @@ class Window(QMainWindow):
         self.player.stop()
         self.moment, self.folder, self.found = None, folder, []
         self.turn(saved_rotations().get(folder.replace("\\", "/"), 0))
+        self.worker.wanted = folder
         self.do_open.emit(folder)
 
     def turn(self, degrees, save=False):
@@ -223,7 +235,7 @@ class Window(QMainWindow):
         weak = moments and self.query.text().strip() and moments[0].match < WEAK
         more = f", showing the first {SHOWN}" if len(moments) > SHOWN else ""
         self.state.setText("No strong matches. These are the closest." if weak
-                           else f"{len(moments)} moments{more}")
+                           else f"{len(moments)} moments{more}{self.worker.note}")
 
     def fill(self):
         turn = QTransform().rotate(self.rotation)
@@ -266,6 +278,7 @@ class Window(QMainWindow):
     def closeEvent(self, e):
         self.player.stop()
         self.hide()
+        self.worker.wanted = None
         self.thread.quit()
         self.thread.wait()
         super().closeEvent(e)

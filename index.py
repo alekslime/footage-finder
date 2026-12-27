@@ -2,7 +2,7 @@
 import hashlib
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 
 import cv2
@@ -53,18 +53,32 @@ def index_one(path):
     return path
 
 
-def index_folder(folder, progress=print):
+class Stopped(Exception):
+    pass
+
+
+def index_folder(folder, progress=print, stop=lambda: False):
     todo = [p for p in find_videos(folder) if not (cache_dir(p) / "signals.npz").exists()]
     todo.sort(key=lambda p: -p.stat().st_size)
     failed = []
     if todo:
         with ProcessPoolExecutor(min(WORKERS, len(todo)), initializer=low_priority) as ex:
             jobs = {ex.submit(index_one, p): p for p in todo}
-            for i, j in enumerate(as_completed(jobs), 1):
-                p = jobs[j]
-                if j.exception():
-                    failed.append((p, str(j.exception())))
-                progress(f"{i}/{len(todo)} {p.name}" + (f" FAILED: {j.exception()}" if j.exception() else ""))
+            left, i = set(jobs), 0
+            progress(f"0/{len(todo)}")
+            while left:
+                done, left = wait(left, timeout=0.2, return_when=FIRST_COMPLETED)
+                if stop():
+                    workers = list(ex._processes.values())
+                    ex.shutdown(wait=False, cancel_futures=True)
+                    for w in workers:
+                        w.terminate()      # their ffmpeg exits when its pipe closes
+                    raise Stopped
+                for j in done:
+                    p, i, err = jobs[j], i + 1, j.exception()
+                    if err:
+                        failed.append((p, str(err)))
+                    progress(f"{i}/{len(todo)} {p.name}" + (f" FAILED: {err}" if err else ""))
     return failed
 
 
