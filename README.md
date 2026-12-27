@@ -30,7 +30,7 @@ python app.py
 
 On Windows you can also double-click `Footage Finder.bat`. An NVIDIA GPU is optional and makes preparing search faster. For that, install the CUDA build of [PyTorch](https://pytorch.org/).
 
-The first time you open a folder, the app scans every clip. You can then search the picture while it listens for sounds and speech, reads signs and looks for faces in the background, which is slow on long folders. Results are saved in `cache/`, so the folder opens quickly after that. Names and the numbers describing faces are also kept there, on your PC only.
+The first time you open a folder, the app scans every clip. You can then search the picture while it listens for sounds and speech, reads signs and looks for faces in the background, which is slow on long folders. Results are saved in `cache/`, so the folder opens quickly after that, even if you move or rename the clips. Names and the numbers describing faces are also kept there, on your PC only.
 
 The first run downloads about 2 GB of models: [SigLIP](https://huggingface.co/google/siglip-base-patch16-224) for pictures, [CLAP](https://huggingface.co/laion/clap-htsat-unfused) for sounds, [Whisper small](https://huggingface.co/Systran/faster-whisper-small) for speech, and [YuNet](https://huggingface.co/opencv/face_detection_yunet) and [SFace](https://huggingface.co/opencv/face_recognition_sface) for faces. [RapidOCR](https://github.com/RapidAI/RapidOCR) reads writing.
 

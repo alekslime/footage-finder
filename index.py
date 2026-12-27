@@ -3,6 +3,7 @@ import hashlib
 import os
 import sys
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -11,6 +12,7 @@ import numpy as np
 from motion import analyze
 
 CACHE = Path(os.environ.get("FOOTAGE_FINDER_CACHE") or Path(__file__).parent / "cache")
+PIECE = 256 * 1024
 VIDEO = {".mp4", ".mov", ".mkv", ".avi", ".mxf", ".m4v", ".mts"}
 WORKERS = max(1, (os.cpu_count() or 4) // 2 - 1)   # leave the PC usable
 
@@ -20,10 +22,20 @@ def find_videos(folder):
                   if p.suffix.lower() in VIDEO and ".PRV" not in str(p) and p.is_file())
 
 
+@lru_cache(maxsize=None)
+def fingerprint(path, size, changed):
+    """From the file's size and pieces of its contents, so a moved, copied or renamed clip is still known."""
+    h = hashlib.sha1(str(size).encode())
+    with open(path, "rb") as f:
+        for at in (0, size // 2, max(0, size - PIECE)):
+            f.seek(at)
+            h.update(f.read(PIECE))
+    return h.hexdigest()[:20]
+
+
 def cache_dir(path):
     st = Path(path).stat()
-    key = f"{Path(path).resolve()}|{st.st_size}|{st.st_mtime_ns}|1"
-    return CACHE / hashlib.sha1(key.encode()).hexdigest()[:16]
+    return CACHE / fingerprint(str(path), st.st_size, st.st_mtime_ns)
 
 
 def low_priority():
@@ -58,7 +70,8 @@ class Stopped(Exception):
 
 
 def index_folder(folder, progress=print, stop=lambda: False):
-    todo = [p for p in find_videos(folder) if not (cache_dir(p) / "signals.npz").exists()]
+    clips = {cache_dir(p): p for p in find_videos(folder)}      # copies of a clip are scanned once
+    todo = [p for d, p in clips.items() if not (d / "signals.npz").exists()]
     todo.sort(key=lambda p: -p.stat().st_size)
     failed = []
     if todo:

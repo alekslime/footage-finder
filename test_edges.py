@@ -1,5 +1,5 @@
 """Awkward cases in the real window. python test_edges.py MIXED EMPTY BIG_UNSCANNED SCREENSHOT"""
-import sys, time
+import os, sys, time
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 import app as A, index
@@ -27,7 +27,8 @@ def main():
     w.query.setText("race car on a track"); until(lambda: any(m.match for m in w.found), 60)
     print("race car ->", [(m.path.name.encode("ascii", "replace").decode(), round(m.match, 3)) for m in w.found]); assert w.found[0].path.name.startswith(("golden", "4k"))
     from pathlib import Path
-    index.CACHE = Path(shot).parent / "cancel_cache"      # force a real scan
+    index.CACHE = Path(shot).resolve().parent / "cancel_cache"      # force a real scan
+    os.environ["FOOTAGE_FINDER_CACHE"] = str(index.CACHE)           # for the scanning processes
     w.open(big); until(lambda: "Scanning" in w.state.text(), 20); 
     t = time.time()
     while time.time() - t < 4: q.processEvents()

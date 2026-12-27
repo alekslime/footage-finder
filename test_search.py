@@ -1,8 +1,13 @@
 """Words, camera directions and ways of asking. Needs no footage or models."""
+import os
+import tempfile
+from pathlib import Path
+
 import cv2
 import numpy as np
 
 import motion
+from index import cache_dir
 from search import understand
 from senses import find_move, find_words, move_strength
 
@@ -48,4 +53,16 @@ for name in paths:
     assert [q for q, v in best.items() if v >= 0] == [name], (name, best)
 # Footage shot sideways and turned a quarter clockwise in the app: right becomes down.
 assert np.median(move_strength(signal["pan right"], (0, 1, 0), 90)) > 0
+
+# A clip moved, renamed or copied elsewhere is still known; a different one is not.
+with tempfile.TemporaryDirectory() as t:
+    a, b = Path(t, "a.mp4"), Path(t, "sub", "b.mp4")
+    b.parent.mkdir()
+    a.write_bytes(rng.bytes(900_000))
+    first = cache_dir(a)
+    a.rename(b)
+    os.utime(b, (1, 1))
+    assert cache_dir(b) == first
+    a.write_bytes(rng.bytes(900_000))
+    assert cache_dir(a) != first
 print("PASS")
