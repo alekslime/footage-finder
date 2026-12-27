@@ -47,7 +47,7 @@ def frames(path, w, h, fps):
 
 
 def analyze(path, on_thumb=None):
-    """Per-frame signals: shake and speed (% of frame width), sharpness, brightness."""
+    """Per-frame signals: shake and speed (% of frame width), camera move (right, down, in), sharpness, brightness."""
     cv2.setNumThreads(1)
     sw, sh, src_fps, duration = probe(path)
     fps = min(src_fps, MAX_FPS)
@@ -83,5 +83,7 @@ def analyze(path, on_thumb=None):
     win = max(3, int(fps))
     shake = np.sqrt(uniform_filter1d(((v - smooth) ** 2).sum(1), win)) * fps
     speed = np.hypot(smooth[:, 0], smooth[:, 1]) * fps
-    return dict(fps=fps, duration=duration, shake=shake, speed=speed,
+    slow = gaussian_filter1d(v, fps, axis=0) * fps    # the picture slides the opposite way to the camera
+    camera = np.stack([-slow[:, 0], -slow[:, 1], slow[:, 3]], 1).astype(np.float32)
+    return dict(fps=fps, duration=duration, shake=shake, speed=speed, camera=camera,
                 sharp=np.array(sharp), luma=np.array(luma), tracked=np.array(tracked))

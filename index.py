@@ -10,7 +10,7 @@ import numpy as np
 
 from motion import analyze
 
-CACHE = Path(__file__).parent / "cache"
+CACHE = Path(os.environ.get("FOOTAGE_FINDER_CACHE") or Path(__file__).parent / "cache")
 VIDEO = {".mp4", ".mov", ".mkv", ".avi", ".mxf", ".m4v", ".mts"}
 WORKERS = max(1, (os.cpu_count() or 4) // 2 - 1)   # leave the PC usable
 
