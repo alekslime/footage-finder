@@ -6,13 +6,13 @@ from pathlib import Path
 
 import numpy as np
 
-from index import cache_dir, find_videos
+from index import Stopped, cache_dir, find_videos
 
 MODEL = "google/siglip-base-patch16-224"
 MIN_SECONDS = 2.0
 BLURRY = 50          # sharpness below this is smeared or out of focus
 BLUR_PENALTY = 0.03  # enough to drop a blurry frame below a sharp one that fits
-WEAK = 0.065         # rough guide, set from a handful of test searches
+WEAK = 0.055         # rough guide, set from test searches on clips and photos
 
 
 def steadiness(shake):
@@ -50,17 +50,22 @@ class Library:
             from transformers import SiglipImageProcessor, SiglipModel, SiglipTokenizer
             self.torch = torch
             self.dev = "cuda" if torch.cuda.is_available() else "cpu"
-            self.pics = SiglipImageProcessor.from_pretrained(MODEL)
-            self.words = SiglipTokenizer.from_pretrained(MODEL)
-            self.model = SiglipModel.from_pretrained(MODEL).to(self.dev).eval()
+            parts = (SiglipImageProcessor, SiglipTokenizer, SiglipModel)
+            try:       # already downloaded: no internet needed
+                pics, words, model = (c.from_pretrained(MODEL, local_files_only=True) for c in parts)
+            except OSError:
+                pics, words, model = (c.from_pretrained(MODEL) for c in parts)
+            self.pics, self.words, self.model = pics, words, model.to(self.dev).eval()
 
     def warm_up(self):
         threading.Thread(target=self._load, daemon=True).start()
 
-    def embed(self, progress=lambda m: None):
+    def embed(self, progress=lambda m: None, stop=lambda: False):
         """Describe every thumbnail numerically. Cached per clip."""
         from PIL import Image
         for i, (p, d, s) in enumerate(self.clips, 1):
+            if stop():
+                raise Stopped
             f = d / "siglip.npy"
             if not f.exists():
                 self._load()

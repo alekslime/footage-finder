@@ -33,15 +33,16 @@ The first time you open a folder, the app scans every clip and downloads the sea
 
 ## Known limits
 
-- Search works better for things than for moods.
-- The weak match cutoff is a rough guess based on a few test searches.
-- It has only been tested on Windows, with 1080p H.264 clips from a Sony camera.
+- Search can miss or misjudge things. Results are ranked guesses, not facts.
+- The weak match cutoff is a rough guess, so some wrong results will not be labelled.
+- It has only been tested on Windows. Tested formats: 1080p H.264, 4K 10-bit HEVC, MKV and rotated phone-style clips.
 
 ## Tests
 
 ```
 python test_motion.py
 python test_app.py FOLDER screenshot.png "bedroom"
+python test_edges.py MIXED_FOLDER EMPTY_FOLDER BIG_FOLDER screenshot.png
 python check.py FOLDER OUTPUT_FOLDER "bedroom" "a person"
 ```
 
