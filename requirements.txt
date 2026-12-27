@@ -1,0 +1,9 @@
+numpy
+scipy
+opencv-python
+pillow
+PySide6
+torch
+transformers==4.49.0
+sentencepiece
+protobuf
