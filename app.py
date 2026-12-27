@@ -1,9 +1,11 @@
 """Footage Finder. Usage: python app.py [FOLDER]"""
 import json
+import os
 import queue
 import sys
 import threading
 import traceback
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QSize, QSizeF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap, QTransform
@@ -14,10 +16,12 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QGraphicsSc
                                QVBoxLayout, QWidget)
 
 from index import CACHE, Stopped, index_folder
+from motion import probe
 from search import LOOK_IN, WEAK, Library
 
 SHOWN = 200
 ROTATIONS = CACHE / "rotations.json"
+EDIT = Path(os.environ.get("APPDATA") or Path.home()) / "Footage Finder" / "edit.json"   # read by Beat Cuts
 STYLE = """
 * { font-family: 'Segoe UI'; font-size: 10pt; color: #e6e4e0; }
 QMainWindow, QWidget { background: #181818; }
@@ -37,6 +41,20 @@ def clock(t):
 
 def saved_rotations():
     return json.loads(ROTATIONS.read_text("utf8")) if ROTATIONS.exists() else {}
+
+
+def send(edit, to=None):
+    """Hand the chosen shots to the Beat Cuts panel in Premiere Pro. edit: [(Moment, rotation)]"""
+    to = to or EDIT
+    shots = []
+    for m, rotation in edit:
+        w, h, _, _ = probe(m.path)
+        shots.append(dict(path=m.path.as_posix(), name=m.path.stem, start=m.start, end=m.end, best=m.best,
+                          rotation=rotation, width=w, height=h))
+    to.parent.mkdir(parents=True, exist_ok=True)
+    tmp = to.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"shots": shots}, ensure_ascii=False), "utf8")
+    tmp.replace(to)
 
 
 class Preview(QGraphicsView):
@@ -157,7 +175,7 @@ class Window(QMainWindow):
         self.setWindowTitle("Footage Finder")
         self.resize(1280, 760)
         self.ticket, self.moment = 0, None
-        self.folder, self.rotation, self.found, self.message = folder, 0, [], ""
+        self.folder, self.rotation, self.found, self.edit = folder, 0, [], []
 
         pick = QPushButton("Open folder")
         pick.clicked.connect(self.choose)
@@ -179,7 +197,8 @@ class Window(QMainWindow):
             top.addWidget(w)
 
         self.grid = QListWidget(viewMode=QListWidget.IconMode, resizeMode=QListWidget.Adjust,
-                                movement=QListWidget.Static, uniformItemSizes=True, spacing=4)
+                                movement=QListWidget.Static, uniformItemSizes=True, spacing=4,
+                                selectionMode=QListWidget.ExtendedSelection)
         self.grid.itemClicked.connect(self.play)
 
         self.video = Preview()
@@ -199,11 +218,23 @@ class Window(QMainWindow):
         buttons = QHBoxLayout()
         buttons.addWidget(again)
         buttons.addWidget(name)
+        self.add = QPushButton("Add to edit")
+        self.add.setToolTip("Collect the selected shots. Ctrl or Shift+click selects several.")
+        self.add.clicked.connect(self.add_to_edit)
+        self.clear = QPushButton("Clear edit")
+        self.clear.clicked.connect(lambda: self.set_edit([]))
+        self.send = QPushButton()
+        self.send.setToolTip("Then press Build rough cut in the Beat Cuts panel in Premiere Pro")
+        self.send.clicked.connect(self.send_edit)
+        collect = QHBoxLayout()
+        for b in (self.add, self.clear, self.send):
+            collect.addWidget(b)
         side = QWidget()
         sl = QVBoxLayout(side)
         sl.addWidget(self.video, 1)
         sl.addWidget(self.info)
         sl.addLayout(buttons)
+        sl.addLayout(collect)
 
         split = QSplitter()
         split.addWidget(self.grid)
@@ -233,6 +264,7 @@ class Window(QMainWindow):
         self.worker.results.connect(self.show_results)
         self.worker.learning.connect(self.learned)
         self.turn(0)
+        self.set_edit([])
         if folder:
             self.open(folder)
 
@@ -292,14 +324,47 @@ class Window(QMainWindow):
             text = f"{len(moments)} moments{more}{self.worker.note}"
         self.state.setText(text + shaky)
 
+    def in_edit(self, m):
+        return any(e.path == m.path and e.start < m.end and m.start < e.end for e, _ in self.edit)
+
+    def add_to_edit(self):
+        items = sorted(self.grid.selectedItems(), key=self.grid.row)
+        new = [it.data(Qt.UserRole) for it in items]
+        new = [m for m in new if not self.in_edit(m)]
+        if not items:
+            self.state.setText("Click a shot first. Ctrl or Shift+click selects several.")
+        self.set_edit(self.edit + [(m, self.rotation) for m in new])
+
+    def set_edit(self, edit):
+        self.edit = edit
+        n = len(edit)
+        self.send.setText(f"Send {n} to Premiere" if n else "Send to Premiere")
+        self.send.setEnabled(n > 0)
+        self.clear.setEnabled(n > 0)
+        for i in range(self.grid.count()):
+            self.label(self.grid.item(i))
+
+    def send_edit(self):
+        try:
+            send(self.edit)
+            self.state.setText(f"Sent {len(self.edit)} shots. In Premiere, open Window > Extensions > Beat Cuts and press Build rough cut.")
+        except Exception as e:
+            traceback.print_exc()
+            self.state.setText(f"Could not send the shots: {e}")
+
+    def label(self, it):
+        m = it.data(Qt.UserRole)
+        why = ("weak match" if m.match < WEAK else m.why) if self.query.text().strip() else ""
+        it.setText(f"{'\u2713 ' if self.in_edit(m) else ''}{m.path.stem}  {clock(m.start)}\u2013{clock(m.end)}\n"
+                   f"{why or f'steady {m.steady:.0f}'}")
+
     def fill(self):
         turn = QTransform().rotate(self.rotation)
         self.grid.clear()
         for m in self.found[:SHOWN]:
-            why = ("weak match" if m.match < WEAK else m.why) if self.query.text().strip() else ""
-            it = QListWidgetItem(QIcon(QPixmap(str(m.thumb)).transformed(turn)),
-                                 f"{m.path.stem}  {clock(m.start)}\u2013{clock(m.end)}\n{why or f'steady {m.steady:.0f}'}")
+            it = QListWidgetItem(QIcon(QPixmap(str(m.thumb)).transformed(turn)), "")
             it.setData(Qt.UserRole, m)
+            self.label(it)
             self.grid.addItem(it)
 
     def name_this(self):

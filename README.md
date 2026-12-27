@@ -17,6 +17,8 @@ Every result says why it matched, and weak matches are labelled. The menu beside
 
 To name something, play a shot of it, press **Name this** and type the name. If there is a face, it asks whether that is who you mean. Otherwise it remembers how the shot looks. Name a few different shots for better results.
 
+To start an edit, select shots, press **Add to edit**, then **Send to Premiere**. The Beat Cuts panel for Premiere Pro places them on the beat of your music.
+
 It also scores camera shake through every clip and pulls out the steady stretches. Smooth pans count as steady. Sideways footage can be turned upright in the app.
 
 ## Setup
@@ -61,12 +63,9 @@ python test_motion.py
 python test_search.py
 python test_app.py FOLDER screenshot.png "bedroom"
 python test_edges.py MIXED_FOLDER EMPTY_FOLDER BIG_FOLDER screenshot.png
+python test_edit.py FOLDER out.json screenshot.png "bedroom" "bathroom"
 python test_anything.py FOLDER screenshot.png "words spoken in it" "a sound in it"
 python check.py FOLDER OUTPUT_FOLDER "bedroom" "a person"
 ```
 
 `test_motion.py` and `test_search.py` need no footage. `check.py` saves image sheets for judging results by eye.
-
-## Next
-
-- Export picks to Premiere Pro as a timeline
